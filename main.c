@@ -10,22 +10,26 @@ char usb_serial_str[17] = "0000000000000000";
 
 static bool led_state;
 
-void led_set(bool on) {
+void led_set(bool on) 
+{
     led_state = on;
     cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, on);  // LED = WL_GPIO0, активен высоким
 }
 
 bool led_get(void) { return led_state; }
 
-static void led_init(void) {
+static void led_init(void) 
+{
     // Поднимаем WiFi-чип: он нужен даже если WiFi не используем — только LED
-    if (cyw43_arch_init()) {
+    if (cyw43_arch_init()) 
+    {
         printf("cyw43_arch_init failed\n");
     }
     led_set(false);
 }
 
-int main(void) {
+int main(void) 
+{
     stdio_init_all();   // отладка: UART0 (GP0/GP1, 115200). USB-stdio выключен!
     led_init();         // ВАЖНО: до tusb_init(), занимает ~100 мс
 
@@ -37,7 +41,8 @@ int main(void) {
 
     tusb_init();
 
-    while (true) {
-        tud_task();     // вся обработка USB — здесь; не блокируйте цикл
+    while (true) 
+    {
+        tud_task();
     }
 }
