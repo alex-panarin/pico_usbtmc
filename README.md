@@ -10,7 +10,7 @@
 - **Плата:** Raspberry Pi Pico W (LED через WiFi-чип CYW43439)
 - **Стек:** pico-sdk 2.x + TinyUSB (класс USBTMC, без подкласса USB488)
 - **Сборка:** VS Code + расширение Raspberry Pi Pico
-- **Хост:** Linux (`/dev/usbtmc0`), Windows (NI-VISA / Keysight / WinUSB), PyVISA
+- **Хост:** Linux (`/dev/usbtmc0`), Windows (NI-VISA / Keysight / WinUSB), PyVISA или usbtmclib - универсальная библиотека .net (см. репозитарий выше) 
 
 ---
 
