@@ -1,4 +1,5 @@
 import usbtmc
+
 inst = usbtmc.Instrument(0x1209, 0x3502)
 inst.timeout = 2
 

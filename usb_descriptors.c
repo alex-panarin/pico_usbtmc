@@ -1,8 +1,7 @@
 #include "tusb.h"
 #include <string.h>
 
-// 0xCAFE — демонстрационный VID TinyUSB. Для реального устройства
-// возьмите бесплатный PID на https://pid.codes (VID 0x1209).
+// бесплатный PID можно взять на https://pid.codes (VID 0x1209).
 #define USB_VID  0x1209
 #define USB_PID  0x3502
 
