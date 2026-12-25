@@ -110,21 +110,92 @@ static bool send_chunk(void) {
     return tud_usbtmc_transmit_dev_msg_data(tx_buf, len, eom, false);
 }
 
-static void handle_command(char *cmd) {
-    if (strcmp(cmd, "*IDN?") == 0) {
+// Парсит число с поддержкой и '.', и ',' как десятичного разделителя
+static float parse_float(const char *s, const char **end) {
+    const char *p = s;
+    
+    // Пропускаем пробелы
+    while (*p == ' ' || *p == '\t') p++;
+    
+    // Знак
+    float sign = 1.0f;
+    if (*p == '-') { sign = -1.0f; p++; }
+    else if (*p == '+') { p++; }
+    
+    // Целая часть
+    float value = 0.0f;
+    bool has_digits = false;
+    while (*p >= '0' && *p <= '9') {
+        value = value * 10.0f + (*p - '0');
+        has_digits = true;
+        p++;
+    }
+    
+    // Дробная часть (точка или запятая)
+    if (*p == '.' || *p == ',') {
+        p++;
+        float frac = 0.0f;
+        float div = 10.0f;
+        while (*p >= '0' && *p <= '9') {
+            frac += (*p - '0') / div;
+            div *= 10.0f;
+            has_digits = true;
+            p++;
+        }
+        value += frac;
+    }
+    
+    if (end) *end = has_digits ? p : s;  // если цифр не было, end не двигается
+    return sign * value;
+}
+
+// Парсит целое число (для периодов и количества точек)
+static long parse_int(const char *s, const char **end) {
+    const char *p = s;
+    
+    while (*p == ' ' || *p == '\t') p++;
+    
+    long sign = 1;
+    if (*p == '-') { sign = -1; p++; }
+    else if (*p == '+') { p++; }
+    
+    long value = 0;
+    bool has_digits = false;
+    while (*p >= '0' && *p <= '9') {
+        value = value * 10 + (*p - '0');
+        has_digits = true;
+        p++;
+    }
+    
+    if (end) *end = has_digits ? p : s;
+    return sign * value;
+}
+
+static void handle_command(char *cmd)
+{
+    if (strcmp(cmd, "*IDN?") == 0) 
+    {
         char s[96];
         snprintf(s, sizeof(s), "RaspberryPi,Pico-USBTMC,%s,1.0.0\n", usb_serial_str);
         set_text(s);
     }
-    else if (strcmp(cmd, "*RST") == 0) {
-        led_set(false); wave = WAVE_SIN; amp = 1.0f; wave_cycles = 1;
+    else if (strcmp(cmd, "*RST") == 0) 
+    {
+        led_set(false); 
+        wave = WAVE_SIN; 
+        amp = 1.0f; 
+        wave_cycles = 1;
     }
-    else if (strcmp(cmd, "SWITCH LED ON")  == 0 || strcmp(cmd, "SWITCH LED 1") == 0) led_set(true);
-    else if (strcmp(cmd, "SWITCH LED OFF") == 0 || strcmp(cmd, "SWITCH LED 0") == 0) led_set(false);
-    else if (strcmp(cmd, "SWITCH LED?") == 0) set_text(led_get() ? "1\n" : "0\n");
+    else if (strcmp(cmd, "SWITCH LED ON")  == 0 || strcmp(cmd, "SWITCH LED 1") == 0) 
+        led_set(true);
+    else if (strcmp(cmd, "SWITCH LED OFF") == 0 || strcmp(cmd, "SWITCH LED 0") == 0) 
+        led_set(false);
+    else if (strcmp(cmd, "SWITCH LED?") == 0) 
+        set_text(led_get() ? "1\n" : "0\n");
 
     // :MODE?  ->  "SIN,2.500,3\n"
-    else if (strcmp(cmd, ":MODE?") == 0) {
+    else if (strcmp(cmd, ":MODE?") == 0) 
+    {
         char s[64];
         size_t k = (size_t)snprintf(s, sizeof(s), "%s,", wave_name[wave]);
         k += (size_t)fmt_val(s + k, sizeof(s) - k, amp, false);
@@ -132,41 +203,51 @@ static void handle_command(char *cmd) {
         s[k++] = '\n'; s[k] = '\0';
         set_text(s);
     }
-    // :MODE:SIN:2.5[:3]
-    else if (strncmp(cmd, ":MODE:", 6) == 0) {
+    else if (strncmp(cmd, ":MODE:", 6) == 0) 
+    {
+        //printf("MODE CMD: '%s'\n", cmd);
         const char *p   = cmd + 6;
         const char *sep = strchr(p, ':');
-        if (!sep || (sep - p) != 3) return;
-        wave_t w;
-        if      (!strncmp(p, "SIN", 3)) w = WAVE_SIN;
-        else if (!strncmp(p, "SAW", 3)) w = WAVE_SAW;
-        else if (!strncmp(p, "SQR", 3)) w = WAVE_SQR;
+        if (!sep || (sep - p) != 3) 
+            return;
+        
+        if      (!strncmp(p, "SIN", 3)) wave = WAVE_SIN;
+        else if (!strncmp(p, "SAW", 3)) wave = WAVE_SAW;
+        else if (!strncmp(p, "SQR", 3)) wave = WAVE_SQR;
         else return;
 
-        char *end;
-        float a = strtof(sep + 1, &end);
-        if (end == sep + 1 || a < 0.0f || a > AMP_MAX) return;
+        const char *end;
+        float a = parse_float(sep + 1, &end);
+        //printf("  After parse_float: a=%.3f, end='%s'\n", a, end);
+        if (end == sep + 1 || a < 0.0f || a > AMP_MAX) 
+            return;
+        amp = a;
 
-        unsigned long c = 1;                       // <-- по умолчанию 1 период
-        if (*end == ':') {
-            const char *q = end + 1;
-            c = strtoul(q, &end, 10);
-            if (end == q || c < 1 || c > MAX_CYCLES) return;
+        uint32_t c = 1;
+        if (*end == ':') 
+        {
+            //printf("  Found ':', parsing cycles\n");
+            c = (uint32_t)parse_int(end + 1, &end);
+            //printf("  After parse_int: c=%lu, end='%s'\n", c, end);
+            if (end == sep + 1 || c < 1 || c > MAX_CYCLES) 
+                return;
+            wave_cycles = c;
         }
-        if (*end != '\0') return;                  // мусор в конце — игнорируем
-
-        wave = w; amp = a; wave_cycles = (uint32_t)c;
+        
+        // printf("MODE set: %s amp=%.3f cycles=%lu\n",
+        //     wave_name[wave], amp, wave_cycles);
     }
-    // :MEAS:1000?
-    else if (strncmp(cmd, ":MEAS:", 6) == 0) {
+    else if (strncmp(cmd, ":MEAS:", 6) == 0)
+    {
         const char *p = cmd + 6;
-        char *end;
-        long n = strtol(p, &end, 10);
-        if (end == p || *end != '?' || n < 1 || n > MAX_POINTS) return;
+        const char *end;
+        long n = parse_int(p, &end);
+        if (end == p || *end != '?' || n < 1 || n > MAX_POINTS) 
+            return;
         wave_total = (size_t)n;
         wave_sent  = 0;
         wave_step  = (float)wave_cycles / (float)n;
-        resp_kind  = RESP_WAVE;                    // точки пойдут порциями по запросам хоста
+        resp_kind  = RESP_WAVE;
     }
 }
 
