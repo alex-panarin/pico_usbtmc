@@ -229,7 +229,7 @@ import pyvisa
 rm = pyvisa.ResourceManager("@py")          # бэкенд pyvisa-py, NI-VISA не нужен
 print(rm.list_resources())
 
-inst = rm.open_resource("USB0::0xCAFE::0x4000::<серийник>::INSTR")
+inst = rm.open_resource("USB0::0x1209::0x3502::<серийник>::INSTR")
 inst.timeout = 15000                        # запас для 10 000 точек
 inst.read_termination = "\n"
 
@@ -266,7 +266,7 @@ plt.plot(vals); plt.grid(True); plt.show()
 
 ```python
 import usbtmc
-inst = usbtmc.Instrument(0xCAFE, 0x4000)
+inst = usbtmc.Instrument(0x1209, 0x3502)
 inst.timeout = 15
 print(inst.ask("*IDN?"))
 inst.write(":MODE:SAW:3:4")
@@ -310,13 +310,13 @@ print(inst.ask(":OFFS?"))
 
 | Поле | Значение |
 |---|---|
-| VID / PID | `0xCAFE` / `0x4000` |
+| VID / PID | `0x1209` / `0x3502` |
 | Производитель / продукт | `Raspberry Pi` / `Pico USBTMC Instrument` |
 | Класс / подкласс / протокол | `0xFE` / `0x03` (USBTMC) / `0x00` |
 | Эндпоинты | `0x01` bulk OUT, `0x81` bulk IN, 64 байта |
-| VISA-адрес | `USB0::0xCAFE::0x4000::<серийник>::INSTR` |
+| VISA-адрес | `USB0::0x1209::0x3502::<серийник>::INSTR` |
 
-> `0xCAFE` — демонстрационный VID TinyUSB. Для реального продукта возьмите свой PID
+> `0x1209` — демонстрационный VID TinyUSB. Для реального продукта возьмите свой PID
 > на [pid.codes](https://pid.codes) (VID `0x1209`).
 
 ### Производительность
@@ -334,7 +334,7 @@ print(inst.ask(":OFFS?"))
 
 ```
 SUBSYSTEM=="usbmisc", KERNEL=="usbtmc[0-9]*", MODE="0666"
-SUBSYSTEM=="usb", ATTR{idVendor}=="cafe", ATTR{idProduct}=="4000", MODE="0666"
+SUBSYSTEM=="usb", ATTR{idVendor}=="1209", ATTR{idProduct}=="3502", MODE="0666"
 ```
 
 ```bash
@@ -402,11 +402,11 @@ pico_enable_stdio_uart(pico_usbtmc 1)
 
 ```bash
 DEV=$(for d in /sys/bus/usb/devices/*/idVendor; do
-        [ "$(cat $d)" = "cafe" ] && dirname $d; done)
+        [ "$(cat $d)" = "1209" ] && dirname $d; done)
 sudo sh -c "echo 0 > $DEV/authorized; sleep 1; echo 1 > $DEV/authorized"
 ```
 
-Проверка, что прибор жив: `lsusb -d cafe:4000`, `dmesg | tail`, `q "*IDN?"`.
+Проверка, что прибор жив: `lsusb -d 1209:3502`, `dmesg | tail`, `q "*IDN?"`.
 
 ---
 
