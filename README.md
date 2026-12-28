@@ -326,53 +326,6 @@ vals = [float(x) for x in raw.strip().split(",")]
 print(len(vals), min(vals), max(vals))      # 10000 ~-5.0 ~5.0
 
 inst.write("*RST")# Обёртка: команда + ровно одно чтение
-q() { echo "$1" > /dev/usbtmc0; dd if=/dev/usbtmc0 bs=131072 count=1 status=none; }
-
-# Идентификация
-q "*IDN?"                              # RaspberryPi,Pico-USBTMC,E6616408437E8521,1.0.0
-
-# Светодиод
-echo "SWITCH LED ON" > /dev/usbtmc0
-q "SWITCH LED?"                        # 1
-
-# Синус
-echo ":MODE:SIN:2.5:3" > /dev/usbtmc0  # синус ±2.5 В, 3 периода
-q ":MODE?"                             # SIN,2.500,3
-q ":MEAS:12?"                          # 12 точек, 3 периода
-
-# Меандр
-echo ":MODE:SQR:5:2" > /dev/usbtmc0
-q ":MEAS:8?"                           # 5.000,5.000,-5.000,-5.000,...
-
-# PWM с разными скважностями
-echo ":MODE:PWM:5:1:25" > /dev/usbtmc0
-q ":MODE?"                             # PWM,5.000,1,25.0
-q ":MEAS:8?"                           # 5.000,5.000,-5.000,-5.000,-5.000,-5.000,-5.000,-5.000
-
-echo ":MODE:PWM:5:1:75" > /dev/usbtmc0
-q ":MEAS:8?"                           # 5.000,5.000,5.000,5.000,5.000,5.000,-5.000,-5.000
-
-# Скважность по умолчанию (50% = меандр)
-echo ":MODE:PWM:3" > /dev/usbtmc0
-q ":PWM?"                              # 50.0
-q ":MEAS:8?"                           # 3.000,3.000,3.000,3.000,-3.000,-3.000,-3.000,-3.000
-
-# DC-смещение
-echo ":MODE:SQR:2:1" > /dev/usbtmc0
-q ":MEAS:4?"                           # 2.000,2.000,-2.000,-2.000
-
-echo ":OFFS:1.5" > /dev/usbtmc0
-q ":OFFS?"                             # 1.500
-q ":MEAS:4?"                           # 3.500,3.500,-0.500,-0.500
-
-echo ":OFFS:-1" > /dev/usbtmc0
-q ":MEAS:4?"                           # 1.000,1.000,-3.000,-3.000
-
-# Сброс
-echo "*RST" > /dev/usbtmc0
-q ":MODE?"                             # SIN,1.000,1
-q ":OFFS?"                             # 0.000
-q ":PWM?"                              # 50.0
 ```
 
 График (необязательно):
