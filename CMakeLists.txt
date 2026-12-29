@@ -64,6 +64,7 @@ target_link_libraries(pico_usbtmc
     pico_unique_id          # уникальный ID для серийника
     pico_cyw43_arch_none    # Pico W: доступ к LED на WiFi-чипе, без WiFi/lwIP
     hardware_adc            # ADC 
+    hardware_flash          # FLASH
 )
 
 pico_add_extra_outputs(pico_usbtmc)

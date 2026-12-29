@@ -10,6 +10,7 @@ char usb_serial_str[17] = "0000000000000000";
 
 static bool led_state;
 extern void usbtmc_app_task(void);
+extern void settings_load(void);
 
 void led_set(bool on)
 {
@@ -41,6 +42,7 @@ int main(void)
         snprintf(&usb_serial_str[2 * i], 3, "%02X", id.id[i]);
 
     tusb_init();
+    settings_load();
 
     while (true)
     {

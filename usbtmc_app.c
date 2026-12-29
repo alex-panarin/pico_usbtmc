@@ -7,10 +7,13 @@
 #include <stdbool.h>
 #include <ctype.h>
 #include <math.h>
+#include "hardware/flash.h"
 
 extern char usb_serial_str[17];
 void led_set(bool on);
 bool led_get(void);
+void settings_load(void);
+void settings_save(void);
 
 #define NO_DATA_TIMEOUT_MS 300
 #define MAX_POINTS 10000 // максимум точек в :MEAS? N
@@ -18,8 +21,11 @@ bool led_get(void);
 #define TX_BUF_SZ 2048   // порция передачи (потоковая генерация)
 #define AMP_MAX 5.0f
 #define PI_F 3.14159265358979f
-#define ERQ_DEPTH 8         // глубина очереди ошибок SCPI
-#define TEMP_REFRESH_MS 500 // минимальный интервал свежих замеров :SYST:TEMP?
+#define ERQ_DEPTH 8                                                  // глубина очереди ошибок SCPI
+#define TEMP_REFRESH_MS 500                                          // минимальный интервал свежих замеров :SYST:TEMP?
+#define SET_MAGIC 0x53435049u                                        // "SCPI" — маркер валидного блока
+#define SET_VERSION 1u                                               // инкрементировать при смене полей
+#define SET_FLASH_OFFSET (PICO_FLASH_SIZE_BYTES - FLASH_SECTOR_SIZE) // последний сектор
 
 typedef enum
 {
@@ -36,6 +42,83 @@ static float wave_offset = 0.0f;
 static float pwm_duty = 50.0f; // скважность PWM; применяется только при SHAP PWM
 static float amp = 1.0f;
 static uint32_t wave_cycles = 1; // по умолчанию 1 период
+
+// ---------------- Сохранение настроек во flash ----------------
+
+typedef struct
+{
+    uint32_t magic;
+    uint16_t version;
+    int32_t wave;
+    float amp;
+    float offset;
+    float duty;
+    uint32_t cycles;
+    uint32_t checksum;
+} settings_t;
+
+// FNV-1a по всем байтам, кроме самого поля checksum
+static uint32_t set_checksum(const settings_t *s)
+{
+    const uint8_t *p = (const uint8_t *)s;
+    uint32_t h = 2166136261u;
+    for (size_t i = 0; i < offsetof(settings_t, checksum); i++)
+    {
+        h ^= p[i];
+        h *= 16777619u;
+    }
+    return h;
+}
+
+static bool set_valid(const settings_t *s)
+{
+    if (s->magic != SET_MAGIC || s->version != SET_VERSION)
+        return false;
+    if (s->checksum != set_checksum(s))
+        return false;
+    // Санитарная проверка полей: защита от полусбитого flash
+    if (s->wave < WAVE_SIN || s->wave > WAVE_PWM)
+        return false;
+    if (!(s->amp >= 0.0f && s->amp <= AMP_MAX))
+        return false;
+    if (!(s->offset >= -AMP_MAX && s->offset <= AMP_MAX))
+        return false;
+    if (!(s->duty >= 0.0f && s->duty <= 100.0f))
+        return false;
+    if (s->cycles < 1 || s->cycles > MAX_CYCLES)
+        return false;
+    return true;
+}
+
+void settings_load(void)
+{
+    const settings_t *s = (const settings_t *)(XIP_BASE + SET_FLASH_OFFSET);
+    if (!set_valid(s))
+        return; // пустой или битый блок — остаются значения по умолчанию
+    wave = (wave_t)s->wave;
+    amp = s->amp;
+    wave_offset = s->offset;
+    pwm_duty = s->duty;
+    wave_cycles = s->cycles;
+}
+
+void settings_save(void)
+{
+    settings_t s;
+    s.magic = SET_MAGIC;
+    s.version = SET_VERSION;
+    s.wave = (int32_t)wave;
+    s.amp = amp;
+    s.offset = wave_offset;
+    s.duty = pwm_duty;
+    s.cycles = wave_cycles;
+    s.checksum = set_checksum(&s);
+
+    uint8_t buf[256] = {0}; // запись выравнивается на страницу 256 байт
+    memcpy(buf, &s, sizeof(s));
+    flash_range_erase(SET_FLASH_OFFSET, FLASH_SECTOR_SIZE);
+    flash_range_program(SET_FLASH_OFFSET, buf, sizeof(buf));
+}
 
 // ---------------- Очередь ошибок SCPI (:SYST:ERR?) ----------------
 
@@ -778,6 +861,16 @@ static void handle_command(char *cmd)
         err_count = 0;
         err_head = 0;
         err_overflow = false;
+        return;
+    }
+    if (strcmp(cmd, "*SAV") == 0)
+    {
+        settings_save();
+        return;
+    }
+    if (strcmp(cmd, "*RCL") == 0)
+    {
+        settings_load();
         return;
     }
 
