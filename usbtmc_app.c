@@ -284,23 +284,36 @@ static long parse_int(const char *s, const char **end)
 
 // ---------------- SCPI-лексер ----------------
 
-// Совпадение мнемоники: краткая (первые 4 символа) или полная форма.
+// Краткая форма по SCPI: первые 4 символа; если 4-й — гласная, то первые 3.
+static size_t mnem_short_len(const char *full)
+{
+    size_t n = strlen(full);
+    if (n > 4)
+    {
+        char c4 = full[3];
+        if (c4 == 'A' || c4 == 'E' || c4 == 'I' || c4 == 'O' || c4 == 'U')
+            return 3;
+        return 4;
+    }
+    return n;
+}
+
+// Совпадение мнемоники: краткая форма, полная форма или любая промежуточная.
 // Строка уже приведена к верхнему регистру.
 static bool match_mnem(const char **p, const char *full)
 {
+    size_t s = mnem_short_len(full);
     size_t n = strlen(full);
-    size_t s = (n <= 4) ? n : 4;
-    if (strncmp(*p, full, s) == 0 && !isalpha((unsigned char)(*p)[s]))
-    {
-        *p += s;
-        return true;
-    }
-    if (strncmp(*p, full, n) == 0 && !isalpha((unsigned char)(*p)[n]))
-    {
-        *p += n;
-        return true;
-    }
-    return false;
+    const char *q = *p;
+    size_t len = 0;
+    while (isalpha((unsigned char)q[len]))
+        len++;
+    if (len < s || len > n)
+        return false;
+    if (strncmp(q, full, len) != 0)
+        return false;
+    *p = q + len;
+    return true;
 }
 
 static void skip_sp(const char **p)
@@ -435,6 +448,7 @@ static void scpi_exec(const char *cmd)
             set_text(s);
             return;
         }
+
         if (match_mnem(&p, "LED"))
         {
             if (*p == '?')
@@ -473,7 +487,7 @@ static void scpi_exec(const char *cmd)
         }
         push_err(-113, "Undefined header");
         return;
-    }
+    } // SYST
 
     if (match_mnem(&p, "SOURCE"))
     {
@@ -586,13 +600,6 @@ static void scpi_exec(const char *cmd)
 
         if (match_mnem(&p, "PERIOD"))
         {
-            if (*p != ':')
-            {
-                push_err(-113, "Undefined header");
-                return;
-            }
-            p++;
-
             if (*p == '?')
             {
                 p++;
@@ -636,7 +643,7 @@ static void scpi_exec(const char *cmd)
 
         push_err(-113, "Undefined header");
         return;
-    }
+    } // SOUR
 
     if (match_mnem(&p, "MEASURE"))
     {
@@ -684,7 +691,7 @@ static void scpi_exec(const char *cmd)
         wave_step = (float)wave_cycles / (float)n;
         resp_kind = RESP_WAVE;
         return;
-    }
+    } // MEAS
 
     push_err(-113, "Undefined header");
 }
