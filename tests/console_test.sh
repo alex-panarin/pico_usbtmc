@@ -1,14 +1,9 @@
 q() { echo "$1" > /dev/usbtmc1; dd if=/dev/usbtmc1 bs=131072 count=1 status=none; }
 
-echo ":MODE:SQR:1:2" > /dev/usbtmc1
-q ":MODE?"        # SQR,1.000,2
-q ":MEAS:8?"      # 1.000,1.000,-1.000,-1.000,1.000,1.000,-1.000,-1.000
-
-echo ":MODE:SIN:2.5" > /dev/usbtmc1     # периоды не указаны -> 1
-q ":MODE?"        # SIN,2.500,1
-q ":MEAS:8?"      # 0.000,1.768,2.500,1.768,0.000,-1.768,-2.500,-1.768
-
-echo ":MODE:PWM:5:2:25" > /dev/usbtmc1
-q ":MODE?"        # PWM,5.000,1,25.0
-q ":PWM?"         # 25
-q ":MEAS:10?" 
+echo ":SOUR:FUNC:SHAP SQU" > /dev/usbtmc1
+echo ":SOUR:VOLT:AMPL 5.0" > /dev/usbtmc1
+echo ":SOUR:PER 7" > /dev/usbtmc1
+q ":SOUR:FUNC:SHAP?"        # SQR
+q ":SOUR:VOLT:AMPL?"        # +5.000
+q ":SOUR:PER?"              # 7
+q ":MEAS? 8"                # 5.000,5.000,5.000,5.000,-5.000,-5.000,-5.000,-5.000

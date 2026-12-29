@@ -22,14 +22,12 @@ bool led_get(void);
 typedef enum
 {
     WAVE_SIN,
-    WAVE_SAW,
-    WAVE_SQR,
+    WAVE_RAMP,
+    WAVE_SQU,
     WAVE_PWM
 } wave_t;
 
-// Канонические имена SCPI и старые (легаси) имена
 static const char *wave_name[] = {"SIN", "RAMP", "SQU", "PWM"};
-static const char *wave_name_leg[] = {"SIN", "SAW", "SQR", "PWM"};
 
 static wave_t wave = WAVE_SIN;
 static float wave_offset = 0.0f;
@@ -121,7 +119,7 @@ static void set_text(const char *s)
     resp_kind = RESP_TEXT;
 }
 
-// Форматирование через целые милливольты (легаси: без знака для плюсa)
+// Форматирование значения в милливольтах: разделитель ',' между точками потока
 static int fmt_val(char *dst, size_t cap, float v, bool comma)
 {
     int mv = (int)lroundf(v * 1000.0f);
@@ -151,10 +149,10 @@ static float wave_value(size_t i)
     float v;
     switch (wave)
     {
-    case WAVE_SAW:
+    case WAVE_RAMP:
         v = amp * (2.0f * t - 1.0f);
         break;
-    case WAVE_SQR:
+    case WAVE_SQU:
         v = (t < 0.5f) ? amp : -amp;
         break;
     case WAVE_PWM:
@@ -216,49 +214,9 @@ static bool send_chunk(void)
     return tud_usbtmc_transmit_dev_msg_data(tx_buf, len, eom, false);
 }
 
-// ---------------- Численные парсеры ----------------
+// ---------------- Числовой парсер ----------------
 
 // SCPI-число: только '.' как десятичный разделитель (запятая — ошибка синтаксиса)
-static float parse_float_scpi(const char *s, const char **end)
-{
-    const char *p = s;
-    while (*p == ' ' || *p == '\t')
-        p++;
-    float sign = 1.0f;
-    if (*p == '-')
-    {
-        sign = -1.0f;
-        p++;
-    }
-    else if (*p == '+')
-        p++;
-    float value = 0.0f;
-    bool has_digits = false;
-    while (*p >= '0' && *p <= '9')
-    {
-        value = value * 10.0f + (*p - '0');
-        has_digits = true;
-        p++;
-    }
-    if (*p == '.')
-    {
-        p++;
-        float frac = 0.0f, div = 10.0f;
-        while (*p >= '0' && *p <= '9')
-        {
-            frac += (*p - '0') / div;
-            div *= 10.0f;
-            has_digits = true;
-            p++;
-        }
-        value += frac;
-    }
-    if (end)
-        *end = has_digits ? p : s;
-    return sign * value;
-}
-
-// Легаси-число: допускает и ',' как десятичный разделитель
 static float parse_float(const char *s, const char **end)
 {
     const char *p = s;
@@ -280,7 +238,7 @@ static float parse_float(const char *s, const char **end)
         has_digits = true;
         p++;
     }
-    if (*p == '.' || *p == ',')
+    if (*p == '.')
     {
         p++;
         float frac = 0.0f, div = 10.0f;
@@ -387,7 +345,7 @@ static pv_kind_t parse_val(const char **p, float *out)
     if (try_word(p, "MAX"))
         return PV_MAX;
     const char *end;
-    float v = parse_float_scpi(*p, &end);
+    float v = parse_float(*p, &end);
     if (end == *p)
         return PV_NONE;
     *out = v;
@@ -437,8 +395,7 @@ static bool scpi_get(const char **p, float cur, float lo, float hi)
         return false;
     }
     char s[20];
-    size_t k = (size_t)snprintf(s, sizeof(s), "%s\n", fmt_scpi(v));
-    (void)k;
+    (void)snprintf(s, sizeof(s), "%s\n", fmt_scpi(v));
     set_text(s);
     return true;
 }
@@ -453,6 +410,13 @@ static void scpi_exec(const char *cmd)
 
     if (match_mnem(&p, "SYSTEM"))
     {
+        if (*p != ':')
+        {
+            push_err(-113, "Undefined header");
+            return;
+        }
+        p++;
+
         if (match_mnem(&p, "ERROR"))
         {
             if (*p++ != '?')
@@ -515,9 +479,22 @@ static void scpi_exec(const char *cmd)
     {
         if (*p == '1') // необязательный суффикс канала (:SOUR1 / :SOURCE1)
             p++;
+        if (*p != ':')
+        {
+            push_err(-113, "Undefined header");
+            return;
+        }
+        p++;
 
         if (match_mnem(&p, "FUNCTION"))
         {
+            if (*p != ':')
+            {
+                push_err(-113, "Undefined header");
+                return;
+            }
+            p++;
+
             if (match_mnem(&p, "SHAPE"))
             {
                 if (*p == '?')
@@ -535,10 +512,10 @@ static void scpi_exec(const char *cmd)
                 }
                 if (try_word(&p, "SIN"))
                     wave = WAVE_SIN;
-                else if (try_word(&p, "RAMP") || try_word(&p, "SAW")) // SAW — легаси-синоним
-                    wave = WAVE_SAW;
-                else if (try_word(&p, "SQU") || try_word(&p, "SQR")) // SQR — легаси-синоним
-                    wave = WAVE_SQR;
+                else if (try_word(&p, "RAMP"))
+                    wave = WAVE_RAMP;
+                else if (try_word(&p, "SQU"))
+                    wave = WAVE_SQU;
                 else if (try_word(&p, "PWM"))
                     wave = WAVE_PWM;
                 else
@@ -571,7 +548,16 @@ static void scpi_exec(const char *cmd)
 
         if (match_mnem(&p, "VOLTAGE"))
         {
+            if (*p != ':')
+            {
+                push_err(-113, "Undefined header");
+                return;
+            }
+            p++;
             (void)match_mnem(&p, "LEVEL"); // необязательный узел LEVEL
+            if (*p == ':')                 // у LEVEL свой разделитель
+                p++;
+
             if (match_mnem(&p, "AMPLITUDE"))
             {
                 if (*p == '?')
@@ -600,6 +586,13 @@ static void scpi_exec(const char *cmd)
 
         if (match_mnem(&p, "PERIOD"))
         {
+            if (*p != ':')
+            {
+                push_err(-113, "Undefined header");
+                return;
+            }
+            p++;
+
             if (*p == '?')
             {
                 p++;
@@ -719,144 +712,7 @@ static void handle_command(char *cmd)
         return;
     }
 
-    // Легаси-команды (обратная совместимость со старым README)
-    if (strcmp(cmd, "SWITCH LED ON") == 0 || strcmp(cmd, "SWITCH LED 1") == 0)
-    {
-        led_set(true);
-        return;
-    }
-    if (strcmp(cmd, "SWITCH LED OFF") == 0 || strcmp(cmd, "SWITCH LED 0") == 0)
-    {
-        led_set(false);
-        return;
-    }
-    if (strcmp(cmd, "SWITCH LED?") == 0)
-    {
-        set_text(led_get() ? "1\n" : "0\n");
-        return;
-    }
-    if (strcmp(cmd, ":MODE?") == 0)
-    {
-        char s[64];
-        size_t k = (size_t)snprintf(s, sizeof(s), "%s,", wave_name_leg[wave]);
-        k += (size_t)fmt_val(s + k, sizeof(s) - k, amp, false);
-        k += (size_t)snprintf(s + k, sizeof(s) - k, ",%lu", (unsigned long)wave_cycles);
-        if (wave == WAVE_PWM)
-            k += (size_t)snprintf(s + k, sizeof(s) - k, ",%.1f", pwm_duty);
-        s[k++] = '\n';
-        s[k] = '\0';
-        set_text(s);
-        return;
-    }
-    if (strncmp(cmd, ":MODE:", 6) == 0)
-    {
-        const char *p = cmd + 6;
-        const char *sep = strchr(p, ':');
-        if (!sep || (sep - p) != 3)
-        {
-            push_err(-102, "Syntax error");
-            return;
-        }
-        wave_t w;
-        if (!strncmp(p, "SIN", 3))
-            w = WAVE_SIN;
-        else if (!strncmp(p, "SAW", 3))
-            w = WAVE_SAW;
-        else if (!strncmp(p, "SQR", 3))
-            w = WAVE_SQR;
-        else if (!strncmp(p, "PWM", 3))
-            w = WAVE_PWM;
-        else
-        {
-            push_err(-102, "Syntax error");
-            return;
-        }
-        wave = w;
-
-        const char *end;
-        float a = parse_float(sep + 1, &end);
-        if (end == sep + 1 || a < 0.0f || a > AMP_MAX)
-        {
-            push_err(-222, "Data out of range");
-            return;
-        }
-        amp = a;
-
-        unsigned long c = 1;
-        if (*end == ':')
-        {
-            c = (unsigned long)parse_int(end + 1, &end);
-            if (c < 1 || c > MAX_CYCLES)
-            {
-                push_err(-222, "Data out of range");
-                return;
-            }
-            wave_cycles = (uint32_t)c;
-        }
-
-        if (w == WAVE_PWM && *end == ':')
-        {
-            float duty = parse_float(end + 1, &end);
-            if (duty < 0.0f || duty > 100.0f)
-            {
-                push_err(-222, "Data out of range");
-                return;
-            }
-            pwm_duty = duty;
-        }
-        return;
-    }
-    if (strcmp(cmd, ":PWM?") == 0)
-    {
-        char s[32];
-        snprintf(s, sizeof(s), "%s\n", fmt_scpi(pwm_duty));
-        set_text(s);
-        return;
-    }
-    if (strncmp(cmd, ":MEAS:", 6) == 0)
-    {
-        const char *p = cmd + 6;
-        const char *end;
-        long n = parse_int(p, &end);
-        if (end == p || *end != '?' || n < 1 || n > MAX_POINTS)
-        {
-            push_err(-222, "Data out of range");
-            return;
-        }
-        if ((uint32_t)n < wave_cycles)
-        {
-            push_err(-222, "Data out of range");
-            return;
-        }
-        wave_total = (size_t)n;
-        wave_sent = 0;
-        wave_step = (float)wave_cycles / (float)n;
-        resp_kind = RESP_WAVE;
-        return;
-    }
-    if (strcmp(cmd, ":OFFS?") == 0)
-    {
-        char s[32];
-        size_t k = (size_t)fmt_val(s, sizeof(s), wave_offset, false);
-        s[k++] = '\n';
-        s[k] = '\0';
-        set_text(s);
-        return;
-    }
-    if (strncmp(cmd, ":OFFS:", 6) == 0)
-    {
-        const char *end;
-        float offs = parse_float(cmd + 6, &end);
-        if (end == cmd + 6 || offs < -AMP_MAX || offs > AMP_MAX)
-        {
-            push_err(-222, "Data out of range");
-            return;
-        }
-        wave_offset = offs;
-        return;
-    }
-
-    // SCPI-слой
+    // Только SCPI
     scpi_exec(cmd);
 }
 
