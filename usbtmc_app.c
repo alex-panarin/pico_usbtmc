@@ -1,5 +1,6 @@
 #include "tusb.h"
 #include "pico/time.h"
+#include "hardware/adc.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,7 +18,8 @@ bool led_get(void);
 #define TX_BUF_SZ 2048   // порция передачи (потоковая генерация)
 #define AMP_MAX 5.0f
 #define PI_F 3.14159265358979f
-#define ERQ_DEPTH 8 // глубина очереди ошибок SCPI
+#define ERQ_DEPTH 8         // глубина очереди ошибок SCPI
+#define TEMP_REFRESH_MS 500 // минимальный интервал свежих замеров :SYST:TEMP?
 
 typedef enum
 {
@@ -108,6 +110,38 @@ usbtmc_response_capabilities_t const *tud_usbtmc_get_capabilities_cb(void)
 }
 
 static uint32_t now_ms(void) { return to_ms_since_boot(get_absolute_time()); }
+// ---------------- Внутренний датчик температуры RP2040 ----------------
+
+static float temp_cache;
+static uint32_t temp_last_ms;
+static bool temp_valid; // кэш пуст до первого запроса
+
+// Усреднение 16 отсчётов подавляет шум ADC (~1-2 LSB при шаге ~3.4 LSB/°C)
+static float mcu_temp_c(void)
+{
+    adc_init();
+    adc_set_temp_sensor_enabled(true);
+    adc_select_input(4); // вход 4 = встроенный датчик температуры
+
+    uint32_t acc = 0;
+    for (int i = 0; i < 16; i++)
+        acc += adc_read();
+
+    float v = (float)acc / 16.0f * 3.3f / 4096.0f; // средний код -> вольты
+    return 27.0f - (v - 0.706f) / 0.001721f;
+}
+// Троттлинг: свежий замер не чаще TEMP_REFRESH_MS, между ними — кэш
+static float mcu_temp_throttled(void)
+{
+    uint32_t now = now_ms();
+    if (!temp_valid || (int32_t)(now - temp_last_ms) >= TEMP_REFRESH_MS)
+    {
+        temp_cache = mcu_temp_c();
+        temp_last_ms = now;
+        temp_valid = true;
+    }
+    return temp_cache;
+}
 
 static void set_text(const char *s)
 {
@@ -449,6 +483,26 @@ static void scpi_exec(const char *cmd)
             return;
         }
 
+        if (match_mnem(&p, "TEMP"))
+        {
+            if (*p++ != '?')
+            {
+                push_err(-108, "Parameter not allowed");
+                return;
+            }
+            if (!end_of_cmd(p))
+            {
+                push_err(-108, "Parameter not allowed");
+                return;
+            }
+            float t = mcu_temp_throttled();
+
+            char s[16];
+            snprintf(s, sizeof(s), "%.1f\n", t);
+            set_text(s);
+            return;
+        }
+
         if (match_mnem(&p, "LED"))
         {
             if (*p == '?')
@@ -716,6 +770,14 @@ static void handle_command(char *cmd)
         wave_cycles = 1;
         wave_offset = 0.0f;
         pwm_duty = 50.0f;
+        temp_valid = false;
+        return;
+    }
+    if (strcmp(cmd, "*CLS") == 0)
+    {
+        err_count = 0;
+        err_head = 0;
+        err_overflow = false;
         return;
     }
 
@@ -818,6 +880,7 @@ bool tud_usbtmc_initiate_clear_cb(uint8_t *tmcResult)
     cmd_len = 0;
     resp_kind = RESP_NONE;
     rd_pending = false;
+    temp_valid = false;
     return true;
 }
 
@@ -828,6 +891,7 @@ bool tud_usbtmc_check_clear_cb(usbtmc_get_clear_status_rsp_t *rsp)
     rd_pending = false;
     rsp->USBTMC_status = USBTMC_STATUS_SUCCESS;
     rsp->bmClear.BulkInFifoBytes = 0;
+    temp_valid = false;
     return true;
 }
 

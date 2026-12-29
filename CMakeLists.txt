@@ -46,6 +46,7 @@ pico_set_program_version(pico_usbtmc "0.1")
 
 # Modify the below lines to enable/disable output over UART/USB
 pico_enable_stdio_uart(pico_usbtmc 1)
+
 pico_enable_stdio_usb(pico_usbtmc 0)
 
 # Add the standard library to the build
@@ -62,6 +63,7 @@ target_link_libraries(pico_usbtmc
     tinyusb_device          # USB-стек TinyUSB (класс USBTMC)
     pico_unique_id          # уникальный ID для серийника
     pico_cyw43_arch_none    # Pico W: доступ к LED на WiFi-чипе, без WiFi/lwIP
+    hardware_adc            # ADC 
 )
 
 pico_add_extra_outputs(pico_usbtmc)
